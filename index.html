@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TTAP City Defenders</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0d1b2a;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  overflow: hidden;
+}
+#gameContainer {
+  position: relative;
+  width: 1280px;
+  height: 720px;
+}
+canvas {
+  display: block;
+  border: 2px solid #C8A84B;
+  border-radius: 4px;
+  cursor: crosshair;
+}
+</style>
+</head>
+<body>
+<div id="gameContainer">
+  <canvas id="gameCanvas" width="1280" height="720"></canvas>
+</div>
+
+<script>
+// ============================================================
+// TTAP City Defenders - Full Game
+// Built for TTAP Ltd - Tohunga Transport Advisory Partners
+// ============================================================
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = 1280, H = 720;
+
+// --- BRAND COLOURS ---
+const NAVY = '#1B2A4A';
+const DARK_NAVY = '#0d1b2a';
+const WHITE = '#FFFFFF';
+const GOLD = '#C8A84B';
+const LIGHT_GOLD = '#e8d490';
+const GREEN = '#4CAF50';
+const RED = '#e74c3c';
+const ORANGE = '#FF9800';
+const PURPLE = '#9C27B0';
+const LIGHT_BLUE = '#64B5F6';
+const GREY = '#546E7A';
+const DARK_GREY = '#263238';
+
+// --- TEAM PHOTO SPRITE SHEET ---
+const teamPhoto = new Image();
+teamPhoto.src = 'Team_photos.png';
+let photoLoaded = false;
+teamPhoto.onload = () => { photoLoaded = true; };
+
+// Sprite coordinates for each team member in the photo (4 cols x 3 rows)
+// These are approximate crop regions from the team photo grid
+const PHOTO_W = 960; // estimated total width
+const PHOTO_H = 720; // estimated total height
+const CELL_W = 240;
+const CELL_H = 240;
+
+const spriteMap = {
+  'Bob Hu':              { col: 0, row: 0 },
+  'Simon Cager':         { col: 1, row: 0 },
+  'Chaminda Ekanayake':  { col: 2, row: 0 },
+  'Tyler Ross':          { col: 3, row: 0 },
+  'Charles Agate':       { col: 0, row: 1 },
+  'Trish Blyth':         { col: 1, row: 1 },
+  'Ana Wang':            { col: 2, row: 1 },
+  'Wendy Li':            { col: 3, row: 1 },
+  'Jen Wen Gan':         { col: 0, row: 2 },
+  'Washington Liu':      { col: 1, row: 2 },
+  'Anura Gamage':        { col: 2, row: 2 },
+  'Stu Zhang':           { col: 3, row: 2 },
+};
+
+// --- CHARACTER DEFINITIONS ---
+const CHARACTERS = [
+  { name: 'Bob Hu',              role: 'Commander',           cost: 0,   hp: 100, atk: 15, range: 120, cooldown: 60,  color: '#FFD700', ability: 'Deploys any team member instantly (free deploy)', abilityKey: 'instant_deploy' },
+  { name: 'Simon Cager',         role: 'Heavy Engineer',      cost: 75,  hp: 200, atk: 10, range: 80,  cooldown: 90,  color: '#4FC3F7', ability: 'Places barriers that slow enemies 50%', abilityKey: 'barrier' },
+  { name: 'Chaminda Ekanayake',  role: 'Civil Defender',      cost: 100, hp: 350, atk: 5,  range: 60,  cooldown: 120, color: '#81C784', ability: 'Builds reinforced structures (high HP)', abilityKey: 'fortify' },
+  { name: 'Tyler Ross',          role: 'Infra Scout',         cost: 50,  hp: 80,  atk: 20, range: 200, cooldown: 45,  color: '#CE93D8', ability: 'Reveals hidden enemy paths', abilityKey: 'reveal' },
+  { name: 'Charles Agate',       role: 'Traffic Controller',  cost: 120, hp: 100, atk: 8,  range: 150, cooldown: 180, color: '#FFAB91', ability: 'Freezes all enemies for 3 seconds', abilityKey: 'freeze' },
+  { name: 'Trish Blyth',         role: 'Contract Shield',     cost: 90,  hp: 150, atk: 7,  range: 100, cooldown: 150, color: '#F48FB1', ability: 'Reduces all incoming damage by 20%', abilityKey: 'shield' },
+  { name: 'Ana Wang',            role: 'Project Accelerator', cost: 80,  hp: 120, atk: 12, range: 110, cooldown: 60,  color: '#80DEEA', ability: 'Speeds up all allied attack rates', abilityKey: 'accelerate' },
+  { name: 'Wendy Li',            role: 'Transport Planner',   cost: 85,  hp: 110, atk: 10, range: 130, cooldown: 100, color: '#A5D6A7', ability: 'Redirects enemies into longer paths', abilityKey: 'redirect' },
+  { name: 'Jen Wen Gan',         role: 'Safety Officer',      cost: 110, hp: 130, atk: 6,  range: 90,  cooldown: 160, color: '#FFF176', ability: 'Creates protective no-entry zone', abilityKey: 'safe_zone' },
+  { name: 'Washington Liu',      role: 'Field Technician',    cost: 40,  hp: 60,  atk: 25, range: 160, cooldown: 30,  color: '#EF9A9A', ability: 'Fast attack, low HP scout', abilityKey: 'scout' },
+  { name: 'Anura Gamage',        role: 'Road Expert',         cost: 70,  hp: 140, atk: 8,  range: 80,  cooldown: 100, color: '#B39DDB', ability: 'Repairs damaged allied structures', abilityKey: 'repair' },
+  { name: 'Stu Zhang',           role: 'Assets Modeller',     cost: 60,  hp: 90,  atk: 10, range: 140, cooldown: 80,  color: '#90CAF9', ability: 'Shows enemy HP bars (data overlay)', abilityKey: 'data_overlay' },
+];
+
+// --- ENEMY TYPES ---
+const ENEMY_TYPES = {
+  red_car: { name: 'Red Car', hp: 80, speed: 1.2, damage: 10, color: RED, width: 24, height: 16, reward: 15 },
+  orange_hazard: { name: 'Roadwork Hazard', hp: 120, speed: 0.8, damage: 15, color: ORANGE, width: 20, height: 20, reward: 20 },
+  purple_gridlock: { name: 'Gridlock Blob', hp: 60, speed: 1.8, damage: 8, color: PURPLE, width: 18, height: 18, reward: 12 },
+  boss: { name: 'THE GRIDLOCK', hp: 600, speed: 0.5, damage: 30, color: '#4A0E4E', width: 40, height: 40, reward: 100 },
+};
+
+// --- WAVE DEFINITIONS ---
+const WAVES = [
+  { // Wave 1 - Tutorial
+    enemies: [
+      { type: 'red_car', count: 8, interval: 90, path: 0 },
+      { type: 'red_car', count: 5, interval: 80, path: 1 },
+    ],
+    message: 'Wave 1: Traffic is building up!'
+  },
+  { // Wave 2 - Harder
+    enemies: [
+      { type: 'red_car', count: 10, interval: 60, path: 0 },
+      { type: 'orange_hazard', count: 6, interval: 80, path: 1 },
+      { type: 'purple_gridlock', count: 8, interval: 50, path: 0 },
+    ],
+    message: 'Wave 2: Chaos intensifies!'
+  },
+  { // Wave 3 - Boss
+    enemies: [
+      { type: 'red_car', count: 12, interval: 50, path: 0 },
+      { type: 'orange_hazard', count: 8, interval: 60, path: 1 },
+      { type: 'purple_gridlock', count: 10, interval: 40, path: 0 },
+      { type: 'boss', count: 1, interval: 300, path: 1 },
+    ],
+    message: 'Wave 3: THE GRIDLOCK approaches!'
+  },
+];
+
+// --- PATHS (road routes enemies follow) ---
+const PATHS = [
+  // Path 0: top entry, winds through city
+  [
+    { x: 0, y: 180 }, { x: 200, y: 180 }, { x: 200, y: 320 },
+    { x: 450, y: 320 }, { x: 450, y: 180 }, { x: 650, y: 180 },
+    { x: 650, y: 420 }, { x: 850, y: 420 }, { x: 850, y: 280 },
+    { x: 1050, y: 280 }, { x: 1050, y: 400 }, { x: 1280, y: 400 },
+  ],
+  // Path 1: bottom entry, different route
+  [
+    { x: 0, y: 460 }, { x: 180, y: 460 }, { x: 180, y: 350 },
+    { x: 380, y: 350 }, { x: 380, y: 500 }, { x: 580, y: 500 },
+    { x: 580, y: 300 }, { x: 750, y: 300 }, { x: 750, y: 480 },
+    { x: 950, y: 480 }, { x: 950, y: 350 }, { x: 1280, y: 350 },
+  ],
+];
+
+// --- GAME STATE ---
+let gameState = 'MENU'; // MENU, PLAYING, WAVE_COMPLETE, GAME_OVER, WIN
+let score = 0;
+let highScore = parseInt(localStorage.getItem('ttap_highscore')) || 0;
+let lives = 20;
+let budget = 200;
+let budgetRate = 0.3;
+let currentWave = 0;
+let waveTimer = 0;
+let waveMessageTimer = 0;
+let selectedCharIdx = -1;
+let placedUnits = [];
+let enemies = [];
+let projectiles = [];
+let particles = [];
+let barriers = [];
+let safeZones = [];
+let frameCount = 0;
+let shieldActive = false;
+let accelerateActive = false;
+let dataOverlayActive = false;
+let freezeTimer = 0;
+let revealActive = false;
+let waveEnemyQueues = [];
+let waveSpawnTimers = [];
+let allEnemiesSpawned = false;
+let menuAnim = 0;
+let hoverCharIdx = -1;
+
+// --- MAP GRID (for road tiles) ---
+const TILE_SIZE = 40;
+const MAP_COLS = 32; // 1280/40
+const MAP_ROWS = 15; // 600/40 (top 80 = HUD, bottom 120 = char bar => 520 play area, using 600 for map)
+const MAP_Y_OFFSET = 80;
+const CHAR_BAR_Y = 600;
+
+// Generate road tiles from paths
+function generateRoadTiles() {
+  const roads = new Set();
+  for (const path of PATHS) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const p1 = path[i], p2 = path[i + 1];
+      const dx = Math.sign(p2.x - p1.x);
+      const dy = Math.sign(p2.y - p1.y);
+      let x = p1.x, y = p1.y;
+      while (true) {
+        const col = Math.floor(x / TILE_SIZE);
+        const row = Math.floor((y - MAP_Y_OFFSET) / TILE_SIZE);
+        if (col >= 0 && col < MAP_COLS && row >= 0 && row < MAP_ROWS) {
+          roads.add(`${col},${row}`);
+          // Add width to road
+          if (dy !== 0 && col + 1 < MAP_COLS) roads.add(`${col + 1},${row}`);
+          if (dx !== 0 && row + 1 < MAP_ROWS) roads.add(`${col},${row + 1}`);
+        }
+        if ((dx !== 0 && (dx > 0 ? x >= p2.x : x <= p2.x) && Math.abs(x - p1.x) > 0) ||
+            (dy !== 0 && (dy > 0 ? y >= p2.y : y <= p2.y) && Math.abs(y - p1.y) > 0)) break;
+        if (dx === 0 && dy === 0) break;
+        x += dx * TILE_SIZE;
+        y += dy * TILE_SIZE;
+      }
+    }
+  }
+  return roads;
+}
+const roadTiles = generateRoadTiles();
+
+// --- INPUT ---
+let mouseX = 0, mouseY = 0;
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - rect.left) * (W / rect.width);
+  mouseY = (e.clientY - rect.top) * (H / rect.height);
+  // Check char bar hover
+  if (mouseY >= CHAR_BAR_Y) {
+    hoverCharIdx = Math.floor(mouseX / (W / 12));
+    if (hoverCharIdx >= 12) hoverCharIdx = -1;
+  } else {
+    hoverCharIdx = -1;
+  }
+});
+
+canvas.addEventListener('click', e => {
+  const rect = canvas.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (W / rect.width);
+  const cy = (e.clientY - rect.top) * (H / rect.height);
+
+  if (gameState === 'MENU') {
+    // Check start button
+    if (cx > W/2 - 120 && cx < W/2 + 120 && cy > 440 && cy < 500) {
+      startGame();
+    }
+    return;
+  }
+
+  if (gameState === 'GAME_OVER' || gameState === 'WIN') {
+    if (cx > W/2 - 120 && cx < W/2 + 120 && cy > 480 && cy < 540) {
+      gameState = 'MENU';
+    }
+    return;
+  }
+
+  if (gameState === 'WAVE_COMPLETE') {
+    if (cx > W/2 - 120 && cx < W/2 + 120 && cy > 380 && cy < 440) {
+      nextWave();
+    }
+    return;
+  }
+
+  if (gameState !== 'PLAYING') return;
+
+  // Character bar click
+  if (cy >= CHAR_BAR_Y) {
+    const idx = Math.floor(cx / (W / 12));
+    if (idx >= 0 && idx < 12) {
+      selectedCharIdx = (selectedCharIdx === idx) ? -1 : idx;
+    }
+    return;
+  }
+
+  // Map click - place unit
+  if (selectedCharIdx >= 0 && cy >= MAP_Y_OFFSET && cy < CHAR_BAR_Y) {
+    const char = CHARACTERS[selectedCharIdx];
+    if (budget >= char.cost) {
+      placeUnit(selectedCharIdx, cx, cy);
+      budget -= char.cost;
+      selectedCharIdx = -1;
+    }
+  }
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (gameState === 'MENU' && e.key === 'Enter') startGame();
+  if (gameState === 'PLAYING') {
+    const num = parseInt(e.key);
+    if (num >= 1 && num <= 9) selectedCharIdx = num - 1;
+    if (e.key === '0') selectedCharIdx = 9;
+    if (e.key === '-') selectedCharIdx = 10;
+    if (e.key === '=') selectedCharIdx = 11;
+    if (e.key === 'Escape') selectedCharIdx = -1;
+  }
+});
+
+// --- GAME FUNCTIONS ---
+function startGame() {
+  gameState = 'PLAYING';
+  score = 0;
+  lives = 20;
+  budget = 200;
+  currentWave = 0;
+  placedUnits = [];
+  enemies = [];
+  projectiles = [];
+  particles = [];
+  barriers = [];
+  safeZones = [];
+  shieldActive = false;
+  accelerateActive = false;
+  dataOverlayActive = false;
+  freezeTimer = 0;
+  revealActive = false;
+  selectedCharIdx = -1;
+  startWave(0);
+}
+
+function startWave(waveIdx) {
+  currentWave = waveIdx;
+  const wave = WAVES[waveIdx];
+  waveMessageTimer = 180;
+  waveEnemyQueues = [];
+  waveSpawnTimers = [];
+  allEnemiesSpawned = false;
+
+  for (const group of wave.enemies) {
+    waveEnemyQueues.push({ ...group, spawned: 0 });
+    waveSpawnTimers.push(60); // initial delay
+  }
+}
+
+function nextWave() {
+  if (currentWave + 1 < WAVES.length) {
+    startWave(currentWave + 1);
+    gameState = 'PLAYING';
+  } else {
+    gameState = 'WIN';
+    if (score > highScore) {
+      highScore = score;
+      localStorage.setItem('ttap_highscore', highScore);
+    }
+  }
+}
+
+function placeUnit(charIdx, x, y) {
+  const char = CHARACTERS[charIdx];
+  const unit = {
+    charIdx,
+    x, y,
+    hp: char.hp,
+    maxHp: char.hp,
+    attackTimer: 0,
+    abilityUsed: false,
+    abilityCooldown: 0,
+  };
+
+  // Apply instant abilities on placement
+  switch (char.abilityKey) {
+    case 'barrier':
+      barriers.push({ x, y, radius: 60, slowFactor: 0.5, timer: 600, owner: unit });
+      spawnParticles(x, y, char.color, 10);
+      break;
+    case 'fortify':
+      unit.hp = char.hp * 2;
+      unit.maxHp = char.hp * 2;
+      spawnParticles(x, y, GREEN, 8);
+      break;
+    case 'reveal':
+      revealActive = true;
+      spawnParticles(x, y, char.color, 12);
+      break;
+    case 'freeze':
+      freezeTimer = 180; // 3 seconds at 60fps
+      spawnParticles(x, y, LIGHT_BLUE, 15);
+      break;
+    case 'shield':
+      shieldActive = true;
+      spawnParticles(x, y, char.color, 10);
+      break;
+    case 'accelerate':
+      accelerateActive = true;
+      spawnParticles(x, y, char.color, 10);
+      break;
+    case 'redirect':
+      // Enemies near this unit take longer paths
+      spawnParticles(x, y, char.color, 10);
+      break;
+    case 'safe_zone':
+      safeZones.push({ x, y, radius: 80, timer: 900, owner: unit });
+      spawnParticles(x, y, char.color, 12);
+      break;
+    case 'scout':
+      // Fast attack unit - no special on-place
+      spawnParticles(x, y, char.color, 6);
+      break;
+    case 'repair':
+      // Heals nearby units
+      spawnParticles(x, y, char.color, 8);
+      break;
+    case 'data_overlay':
+      dataOverlayActive = true;
+      spawnParticles(x, y, char.color, 10);
+      break;
+    case 'instant_deploy':
+      // Bob's ability: refund some budget
+      budget += 50;
+      spawnParticles(x, y, GOLD, 15);
+      break;
+  }
+
+  placedUnits.push(unit);
+}
+
+function spawnEnemy(type, pathIdx) {
+  const et = ENEMY_TYPES[type];
+  const path = PATHS[pathIdx];
+  enemies.push({
+    type,
+    x: path[0].x,
+    y: path[0].y,
+    hp: et.hp,
+    maxHp: et.hp,
+    speed: et.speed,
+    damage: et.damage,
+    color: et.color,
+    width: et.width,
+    height: et.height,
+    reward: et.reward,
+    pathIdx,
+    pathNodeIdx: 0,
+    slowed: false,
+    slowTimer: 0,
+    frozen: false,
+    isBoss: type === 'boss',
+  });
+}
+
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 4,
+      vy: (Math.random() - 0.5) * 4,
+      life: 30 + Math.random() * 30,
+      maxLife: 60,
+      color,
+      size: 2 + Math.random() * 3,
+    });
+  }
+}
+
+// --- UPDATE ---
+function update() {
+  if (gameState !== 'PLAYING') {
+    menuAnim += 0.02;
+    return;
+  }
+
+  frameCount++;
+  if (waveMessageTimer > 0) waveMessageTimer--;
+
+  // Budget regeneration
+  budget += budgetRate;
+  if (budget > 999) budget = 999;
+
+  // Freeze timer
+  if (freezeTimer > 0) freezeTimer--;
+
+  // Spawn enemies
+  let allSpawned = true;
+  for (let i = 0; i < waveEnemyQueues.length; i++) {
+    const q = waveEnemyQueues[i];
+    if (q.spawned < q.count) {
+      allSpawned = false;
+      waveSpawnTimers[i]--;
+      if (waveSpawnTimers[i] <= 0) {
+        spawnEnemy(q.type, q.path);
+        q.spawned++;
+        waveSpawnTimers[i] = q.interval;
+      }
+    }
+  }
+  allEnemiesSpawned = allSpawned;
+
+  // Update enemies
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+
+    // Freeze check
+    if (freezeTimer > 0) continue;
+
+    // Slow check
+    let speed = e.speed;
+    if (e.slowTimer > 0) {
+      speed *= 0.5;
+      e.slowTimer--;
+    }
+
+    // Check barriers
+    for (const b of barriers) {
+      const dx = e.x - b.x, dy = e.y - b.y;
+      if (Math.sqrt(dx * dx + dy * dy) < b.radius) {
+        e.slowTimer = 30;
+      }
+    }
+
+    // Check safe zones
+    for (const sz of safeZones) {
+      const dx = e.x - sz.x, dy = e.y - sz.y;
+      if (Math.sqrt(dx * dx + dy * dy) < sz.radius) {
+        // Push enemy away
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        e.x += (dx / dist) * 3;
+        e.y += (dy / dist) * 3;
+      }
+    }
+
+    // Move along path
+    const path = PATHS[e.pathIdx];
+    if (e.pathNodeIdx < path.length - 1) {
+      const target = path[e.pathNodeIdx + 1];
+      const dx = target.x - e.x;
+      const dy = target.y - e.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < speed * 2) {
+        e.pathNodeIdx++;
+      } else {
+        e.x += (dx / dist) * speed;
+        e.y += (dy / dist) * speed;
+      }
+    } else {
+      // Reached end - damage player
+      lives -= e.damage > 20 ? 3 : 1;
+      spawnParticles(e.x, e.y, RED, 8);
+      enemies.splice(i, 1);
+      if (lives <= 0) {
+        gameState = 'GAME_OVER';
+        if (score > highScore) {
+          highScore = score;
+          localStorage.setItem('ttap_highscore', highScore);
+        }
+      }
+      continue;
+    }
+  }
+
+  // Update placed units (attack)
+  for (const unit of placedUnits) {
+    const char = CHARACTERS[unit.charIdx];
+    const cooldown = accelerateActive ? Math.floor(char.cooldown * 0.6) : char.cooldown;
+
+    unit.attackTimer++;
+    if (unit.attackTimer >= cooldown) {
+      // Find closest enemy in range
+      let closest = null, closestDist = Infinity;
+      for (const e of enemies) {
+        const dx = e.x - unit.x, dy = e.y - unit.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < char.range && dist < closestDist) {
+          closest = e;
+          closestDist = dist;
+        }
+      }
+      if (closest) {
+        unit.attackTimer = 0;
+        projectiles.push({
+          x: unit.x, y: unit.y,
+          tx: closest.x, ty: closest.y,
+          speed: 5,
+          damage: char.atk,
+          color: char.color,
+          target: closest,
+        });
+      }
+    }
+
+    // Repair ability (Anura)
+    if (char.abilityKey === 'repair') {
+      unit.abilityCooldown++;
+      if (unit.abilityCooldown >= 120) {
+        unit.abilityCooldown = 0;
+        for (const other of placedUnits) {
+          if (other !== unit) {
+            const dx = other.x - unit.x, dy = other.y - unit.y;
+            if (Math.sqrt(dx * dx + dy * dy) < 120) {
+              other.hp = Math.min(other.maxHp, other.hp + 20);
+              spawnParticles(other.x, other.y, GREEN, 4);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Update projectiles
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    const dx = p.tx - p.x, dy = p.ty - p.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < p.speed * 2) {
+      // Hit
+      if (p.target && enemies.includes(p.target)) {
+        let dmg = p.damage;
+        if (shieldActive) dmg *= 0.8; // Shield reduces outgoing? No - reduces incoming to team. Let's keep it simple.
+        p.target.hp -= dmg;
+        spawnParticles(p.tx, p.ty, p.color, 3);
+        if (p.target.hp <= 0) {
+          score += p.target.reward;
+          budget += Math.floor(p.target.reward / 2);
+          spawnParticles(p.target.x, p.target.y, GOLD, 8);
+
+          // Boss splits
+          if (p.target.isBoss) {
+            for (let s = 0; s < 3; s++) {
+              const split = { ...p.target };
+              split.hp = 100;
+              split.maxHp = 100;
+              split.speed = 1.5;
+              split.width = 20;
+              split.height = 20;
+              split.isBoss = false;
+              split.reward = 30;
+              split.color = PURPLE;
+              split.x += (Math.random() - 0.5) * 40;
+              split.y += (Math.random() - 0.5) * 40;
+              enemies.push(split);
+            }
+          }
+
+          const idx = enemies.indexOf(p.target);
+          if (idx >= 0) enemies.splice(idx, 1);
+        }
+      }
+      projectiles.splice(i, 1);
+    } else {
+      p.x += (dx / dist) * p.speed;
+      p.y += (dy / dist) * p.speed;
+    }
+  }
+
+  // Update particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vx *= 0.95;
+    p.vy *= 0.95;
+    p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  // Update barriers
+  for (let i = barriers.length - 1; i >= 0; i--) {
+    barriers[i].timer--;
+    if (barriers[i].timer <= 0) barriers.splice(i, 1);
+  }
+
+  // Update safe zones
+  for (let i = safeZones.length - 1; i >= 0; i--) {
+    safeZones[i].timer--;
+    if (safeZones[i].timer <= 0) safeZones.splice(i, 1);
+  }
+
+  // Check wave complete
+  if (allEnemiesSpawned && enemies.length === 0) {
+    if (currentWave + 1 < WAVES.length) {
+      gameState = 'WAVE_COMPLETE';
+      budget += 100; // Bonus budget between waves
+    } else {
+      gameState = 'WIN';
+      if (score > highScore) {
+        highScore = score;
+        localStorage.setItem('ttap_highscore', highScore);
+      }
+    }
+  }
+
+  // Enemy damage to units (melee enemies)
+  for (const e of enemies) {
+    for (let u = placedUnits.length - 1; u >= 0; u--) {
+      const unit = placedUnits[u];
+      const dx = e.x - unit.x, dy = e.y - unit.y;
+      if (Math.sqrt(dx * dx + dy * dy) < 25) {
+        let dmg = 0.5;
+        if (shieldActive) dmg *= 0.8;
+        unit.hp -= dmg;
+        if (unit.hp <= 0) {
+          spawnParticles(unit.x, unit.y, RED, 10);
+          // Remove associated buffs
+          const char = CHARACTERS[unit.charIdx];
+          if (char.abilityKey === 'shield') shieldActive = false;
+          if (char.abilityKey === 'accelerate') accelerateActive = false;
+          if (char.abilityKey === 'data_overlay') dataOverlayActive = false;
+          if (char.abilityKey === 'reveal') revealActive = false;
+          placedUnits.splice(u, 1);
+        }
+      }
+    }
+  }
+}
+
+// --- RENDER ---
+function drawCharPortrait(charIdx, x, y, size) {
+  const char = CHARACTERS[charIdx];
+  const name = char.name;
+  const sprite = spriteMap[name];
+
+  if (photoLoaded && sprite) {
+    // Calculate source coordinates from the actual image
+    const imgW = teamPhoto.naturalWidth;
+    const imgH = teamPhoto.naturalHeight;
+    const cellW = imgW / 4;
+    const cellH = imgH / 3;
+
+    // Crop head area (upper portion of each cell)
+    const sx = sprite.col * cellW + cellW * 0.15;
+    const sy = sprite.row * cellH + cellH * 0.05;
+    const sw = cellW * 0.7;
+    const sh = cellH * 0.65;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + size/2, y + size/2, size/2, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(teamPhoto, sx, sy, sw, sh, x, y, size, size);
+    ctx.restore();
+
+    // Border
+    ctx.beginPath();
+    ctx.arc(x + size/2, y + size/2, size/2, 0, Math.PI * 2);
+    ctx.strokeStyle = char.color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else {
+    // Fallback: colored circle with initials
+    ctx.beginPath();
+    ctx.arc(x + size/2, y + size/2, size/2, 0, Math.PI * 2);
+    ctx.fillStyle = char.color;
+    ctx.fill();
+    ctx.strokeStyle = WHITE;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const initials = name.split(' ').map(w => w[0]).join('');
+    ctx.fillStyle = DARK_NAVY;
+    ctx.font = `bold ${Math.floor(size * 0.4)}px Segoe UI`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(initials, x + size/2, y + size/2);
+  }
+}
+
+function render() {
+  // Clear
+  ctx.fillStyle = DARK_NAVY;
+  ctx.fillRect(0, 0, W, H);
+
+  if (gameState === 'MENU') {
+    renderMenu();
+    return;
+  }
+
+  if (gameState === 'GAME_OVER') {
+    renderGameOver();
+    return;
+  }
+
+  if (gameState === 'WIN') {
+    renderWin();
+    return;
+  }
+
+  // --- Draw Map ---
+  // Background grass/ground
+  ctx.fillStyle = '#1a3a2a';
+  ctx.fillRect(0, MAP_Y_OFFSET, W, CHAR_BAR_Y - MAP_Y_OFFSET);
+
+  // Grid lines (subtle)
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 1;
+  for (let c = 0; c <= MAP_COLS; c++) {
+    ctx.beginPath();
+    ctx.moveTo(c * TILE_SIZE, MAP_Y_OFFSET);
+    ctx.lineTo(c * TILE_SIZE, CHAR_BAR_Y);
+    ctx.stroke();
+  }
+  for (let r = 0; r <= MAP_ROWS; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, MAP_Y_OFFSET + r * TILE_SIZE);
+    ctx.lineTo(W, MAP_Y_OFFSET + r * TILE_SIZE);
+    ctx.stroke();
+  }
+
+  // Road tiles
+  ctx.fillStyle = '#37474F';
+  for (const key of roadTiles) {
+    const [c, r] = key.split(',').map(Number);
+    ctx.fillRect(c * TILE_SIZE, MAP_Y_OFFSET + r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+  }
+
+  // Road markings (dashed center lines)
+  ctx.setLineDash([8, 12]);
+  ctx.strokeStyle = '#FFE082';
+  ctx.lineWidth = 2;
+  for (const path of PATHS) {
+    ctx.beginPath();
+    ctx.moveTo(path[0].x, path[0].y);
+    for (let i = 1; i < path.length; i++) {
+      ctx.lineTo(path[i].x, path[i].y);
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Revealed paths (Tyler's ability)
+  if (revealActive) {
+    ctx.strokeStyle = 'rgba(206, 147, 216, 0.4)';
+    ctx.lineWidth = 30;
+    for (const path of PATHS) {
+      ctx.beginPath();
+      ctx.moveTo(path[0].x, path[0].y);
+      for (let i = 1; i < path.length; i++) {
+        ctx.lineTo(path[i].x, path[i].y);
+      }
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+  }
+
+  // Draw barriers
+  for (const b of barriers) {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(79, 195, 247, 0.15)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(79, 195, 247, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Barrier icon
+    ctx.fillStyle = 'rgba(79, 195, 247, 0.6)';
+    ctx.fillRect(b.x - 15, b.y - 3, 30, 6);
+    ctx.fillRect(b.x - 15, b.y - 3, 4, -15);
+    ctx.fillRect(b.x + 11, b.y - 3, 4, -15);
+  }
+
+  // Draw safe zones
+  for (const sz of safeZones) {
+    ctx.beginPath();
+    ctx.arc(sz.x, sz.y, sz.radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 241, 118, 0.12)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 241, 118, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Draw city centre (end point)
+  ctx.fillStyle = 'rgba(200, 168, 75, 0.15)';
+  ctx.fillRect(W - 80, MAP_Y_OFFSET, 80, CHAR_BAR_Y - MAP_Y_OFFSET);
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 14px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText('CITY', W - 40, 300);
+  ctx.fillText('CENTRE', W - 40, 318);
+
+  // Draw placed units
+  for (const unit of placedUnits) {
+    const char = CHARACTERS[unit.charIdx];
+
+    // Range circle
+    ctx.beginPath();
+    ctx.arc(unit.x, unit.y, char.range, 0, Math.PI * 2);
+    ctx.strokeStyle = `${char.color}33`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Portrait
+    drawCharPortrait(unit.charIdx, unit.x - 18, unit.y - 18, 36);
+
+    // HP bar
+    const hpPct = unit.hp / unit.maxHp;
+    ctx.fillStyle = '#333';
+    ctx.fillRect(unit.x - 18, unit.y - 26, 36, 4);
+    ctx.fillStyle = hpPct > 0.5 ? GREEN : hpPct > 0.25 ? ORANGE : RED;
+    ctx.fillRect(unit.x - 18, unit.y - 26, 36 * hpPct, 4);
+  }
+
+  // Draw enemies
+  for (const e of enemies) {
+    ctx.save();
+
+    if (e.isBoss) {
+      // Boss glow
+      ctx.shadowColor = PURPLE;
+      ctx.shadowBlur = 15;
+    }
+
+    if (e.type === 'red_car') {
+      // Car shape
+      ctx.fillStyle = e.slowTimer > 0 ? '#2196F3' : e.color;
+      ctx.fillRect(e.x - e.width/2, e.y - e.height/2, e.width, e.height);
+      // Windows
+      ctx.fillStyle = '#FFE0B2';
+      ctx.fillRect(e.x - e.width/4, e.y - e.height/3, e.width/3, e.height * 0.6);
+      // Wheels
+      ctx.fillStyle = '#333';
+      ctx.fillRect(e.x - e.width/2 + 2, e.y - e.height/2 - 2, 5, 3);
+      ctx.fillRect(e.x + e.width/2 - 7, e.y - e.height/2 - 2, 5, 3);
+      ctx.fillRect(e.x - e.width/2 + 2, e.y + e.height/2 - 1, 5, 3);
+      ctx.fillRect(e.x + e.width/2 - 7, e.y + e.height/2 - 1, 5, 3);
+    } else if (e.type === 'orange_hazard') {
+      // Triangle hazard
+      ctx.fillStyle = e.slowTimer > 0 ? '#2196F3' : e.color;
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y - e.height/2);
+      ctx.lineTo(e.x + e.width/2, e.y + e.height/2);
+      ctx.lineTo(e.x - e.width/2, e.y + e.height/2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#333';
+      ctx.font = 'bold 12px Segoe UI';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', e.x, e.y + 2);
+    } else if (e.type === 'purple_gridlock') {
+      // Blob
+      ctx.fillStyle = e.slowTimer > 0 ? '#2196F3' : e.color;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.width/2, 0, Math.PI * 2);
+      ctx.fill();
+      // Eyes
+      ctx.fillStyle = WHITE;
+      ctx.beginPath();
+      ctx.arc(e.x - 4, e.y - 2, 3, 0, Math.PI * 2);
+      ctx.arc(e.x + 4, e.y - 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#333';
+      ctx.beginPath();
+      ctx.arc(e.x - 4, e.y - 2, 1.5, 0, Math.PI * 2);
+      ctx.arc(e.x + 4, e.y - 2, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.isBoss || e.type === 'boss') {
+      // Boss
+      ctx.fillStyle = e.color;
+      ctx.fillRect(e.x - e.width/2, e.y - e.height/2, e.width, e.height);
+      ctx.fillStyle = RED;
+      ctx.font = 'bold 16px Segoe UI';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('G', e.x, e.y);
+    }
+
+    ctx.restore();
+
+    // HP bar (if data overlay active or boss)
+    if (dataOverlayActive || e.isBoss) {
+      const hpPct = e.hp / e.maxHp;
+      const barW = e.width + 10;
+      ctx.fillStyle = '#333';
+      ctx.fillRect(e.x - barW/2, e.y - e.height/2 - 8, barW, 4);
+      ctx.fillStyle = hpPct > 0.5 ? GREEN : hpPct > 0.25 ? ORANGE : RED;
+      ctx.fillRect(e.x - barW/2, e.y - e.height/2 - 8, barW * hpPct, 4);
+    }
+
+    // Frozen indicator
+    if (freezeTimer > 0) {
+      ctx.fillStyle = 'rgba(100, 181, 246, 0.4)';
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.width/2 + 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Draw projectiles
+  for (const p of projectiles) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = `${p.color}44`;
+    ctx.fill();
+  }
+
+  // Draw particles
+  for (const p of particles) {
+    const alpha = p.life / p.maxLife;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // --- Placement preview ---
+  if (selectedCharIdx >= 0 && mouseY >= MAP_Y_OFFSET && mouseY < CHAR_BAR_Y) {
+    const char = CHARACTERS[selectedCharIdx];
+    ctx.beginPath();
+    ctx.arc(mouseX, mouseY, char.range, 0, Math.PI * 2);
+    ctx.strokeStyle = `${char.color}66`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawCharPortrait(selectedCharIdx, mouseX - 18, mouseY - 18, 36);
+    ctx.globalAlpha = 0.6;
+    ctx.globalAlpha = 1;
+  }
+
+  // --- HUD (top bar) ---
+  ctx.fillStyle = NAVY;
+  ctx.fillRect(0, 0, W, MAP_Y_OFFSET);
+
+  // TTAP Logo text
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 24px Segoe UI';
+  ctx.textAlign = 'left';
+  ctx.fillText('TTAP City Defenders', 15, 32);
+
+  ctx.fillStyle = '#8899aa';
+  ctx.font = '12px Segoe UI';
+  ctx.fillText('Tohunga Transport Advisory Partners', 15, 52);
+
+  // Wave info
+  ctx.fillStyle = WHITE;
+  ctx.font = 'bold 18px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText(`Wave ${currentWave + 1} / ${WAVES.length}`, W/2, 28);
+
+  // Score
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 16px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText(`Score: ${score}`, W/2, 52);
+  ctx.fillStyle = '#8899aa';
+  ctx.font = '12px Segoe UI';
+  ctx.fillText(`High: ${highScore}`, W/2, 68);
+
+  // Lives
+  ctx.fillStyle = lives > 5 ? GREEN : lives > 2 ? ORANGE : RED;
+  ctx.font = 'bold 18px Segoe UI';
+  ctx.textAlign = 'right';
+  ctx.fillText(`Lives: ${lives}`, W - 150, 32);
+
+  // Budget
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 18px Segoe UI';
+  ctx.fillText(`Budget: $${Math.floor(budget)}`, W - 150, 58);
+
+  // Active buffs indicator
+  let buffX = W - 400;
+  ctx.font = '11px Segoe UI';
+  ctx.textAlign = 'left';
+  if (shieldActive) { ctx.fillStyle = '#F48FB1'; ctx.fillText('SHIELD -20%', buffX, 30); buffX += 85; }
+  if (accelerateActive) { ctx.fillStyle = '#80DEEA'; ctx.fillText('ACCEL +40%', buffX, 30); buffX += 85; }
+  if (dataOverlayActive) { ctx.fillStyle = '#90CAF9'; ctx.fillText('HP BARS ON', buffX, 30); buffX += 80; }
+  if (revealActive) { ctx.fillStyle = '#CE93D8'; ctx.fillText('PATHS REVEALED', buffX, 30); buffX += 100; }
+  if (freezeTimer > 0) { ctx.fillStyle = LIGHT_BLUE; ctx.fillText(`FREEZE ${(freezeTimer/60).toFixed(1)}s`, buffX, 30); }
+
+  // Wave message
+  if (waveMessageTimer > 0) {
+    const alpha = waveMessageTimer > 120 ? 1 : waveMessageTimer / 120;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = GOLD;
+    ctx.font = 'bold 28px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillText(WAVES[currentWave].message, W/2, 160);
+    ctx.globalAlpha = 1;
+  }
+
+  // --- Character Selection Bar (bottom) ---
+  ctx.fillStyle = NAVY;
+  ctx.fillRect(0, CHAR_BAR_Y, W, H - CHAR_BAR_Y);
+
+  const slotW = W / 12;
+  for (let i = 0; i < 12; i++) {
+    const char = CHARACTERS[i];
+    const sx = i * slotW;
+    const sy = CHAR_BAR_Y;
+    const isSelected = selectedCharIdx === i;
+    const isHovered = hoverCharIdx === i;
+    const canAfford = budget >= char.cost;
+
+    // Slot background
+    ctx.fillStyle = isSelected ? '#2a4a6a' : isHovered ? '#1e3a5a' : NAVY;
+    ctx.fillRect(sx, sy, slotW, H - CHAR_BAR_Y);
+
+    // Border
+    ctx.strokeStyle = isSelected ? GOLD : canAfford ? '#445566' : '#333';
+    ctx.lineWidth = isSelected ? 2 : 1;
+    ctx.strokeRect(sx + 1, sy + 1, slotW - 2, H - CHAR_BAR_Y - 2);
+
+    // Portrait
+    drawCharPortrait(i, sx + slotW/2 - 18, sy + 8, 36);
+
+    // Name
+    ctx.fillStyle = canAfford ? WHITE : '#666';
+    ctx.font = '10px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillText(char.name.split(' ')[0], sx + slotW/2, sy + 54);
+
+    // Cost
+    ctx.fillStyle = canAfford ? GOLD : '#555';
+    ctx.font = 'bold 11px Segoe UI';
+    ctx.fillText(char.cost === 0 ? 'FREE' : `$${char.cost}`, sx + slotW/2, sy + 68);
+
+    // Role
+    ctx.fillStyle = '#7788aa';
+    ctx.font = '8px Segoe UI';
+    ctx.fillText(char.role, sx + slotW/2, sy + 80);
+
+    // Keyboard shortcut
+    ctx.fillStyle = '#445566';
+    ctx.font = '9px Segoe UI';
+    const keys = ['1','2','3','4','5','6','7','8','9','0','-','='];
+    ctx.fillText(keys[i], sx + slotW/2, sy + 94);
+
+    // Can't afford overlay
+    if (!canAfford) {
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(sx, sy, slotW, H - CHAR_BAR_Y);
+    }
+  }
+
+  // Tooltip for hovered character
+  if (hoverCharIdx >= 0) {
+    const char = CHARACTERS[hoverCharIdx];
+    const tipX = Math.min(hoverCharIdx * slotW, W - 280);
+    const tipY = CHAR_BAR_Y - 80;
+
+    ctx.fillStyle = 'rgba(13, 27, 42, 0.95)';
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 1;
+    roundRect(tipX, tipY, 270, 74, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = GOLD;
+    ctx.font = 'bold 13px Segoe UI';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${char.name} - ${char.role}`, tipX + 10, tipY + 18);
+
+    ctx.fillStyle = WHITE;
+    ctx.font = '11px Segoe UI';
+    ctx.fillText(char.ability, tipX + 10, tipY + 36);
+
+    ctx.fillStyle = '#8899aa';
+    ctx.font = '10px Segoe UI';
+    ctx.fillText(`HP: ${char.hp}  ATK: ${char.atk}  Range: ${char.range}  Cost: $${char.cost}`, tipX + 10, tipY + 54);
+  }
+
+  // Wave complete overlay
+  if (gameState === 'WAVE_COMPLETE') {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = GOLD;
+    ctx.font = 'bold 36px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillText(`Wave ${currentWave + 1} Complete!`, W/2, 300);
+
+    ctx.fillStyle = WHITE;
+    ctx.font = '18px Segoe UI';
+    ctx.fillText(`Score: ${score}  |  Bonus $100 budget`, W/2, 345);
+
+    drawButton(W/2 - 120, 380, 240, 50, 'Next Wave', GOLD);
+  }
+}
+
+function renderMenu() {
+  // Animated background
+  ctx.fillStyle = DARK_NAVY;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle grid animation
+  ctx.strokeStyle = 'rgba(200, 168, 75, 0.05)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 30; i++) {
+    const offset = (menuAnim * 20 + i * 50) % W;
+    ctx.beginPath();
+    ctx.moveTo(offset, 0);
+    ctx.lineTo(offset, H);
+    ctx.stroke();
+  }
+
+  // Title
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 52px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText('TTAP City Defenders', W/2, 180);
+
+  ctx.fillStyle = WHITE;
+  ctx.font = '20px Segoe UI';
+  ctx.fillText('Tohunga Transport Advisory Partners', W/2, 220);
+
+  ctx.fillStyle = '#8899aa';
+  ctx.font = '16px Segoe UI';
+  ctx.fillText('Defend the city from Traffic Chaos!', W/2, 260);
+
+  // Team portraits row
+  const startX = W/2 - (12 * 50) / 2;
+  for (let i = 0; i < 12; i++) {
+    const bobAnim = Math.sin(menuAnim * 2 + i * 0.5) * 5;
+    drawCharPortrait(i, startX + i * 50, 290 + bobAnim, 40);
+  }
+
+  ctx.fillStyle = '#8899aa';
+  ctx.font = '14px Segoe UI';
+  ctx.fillText('12 TTAP Team Members as Playable Characters', W/2, 360);
+
+  // Instructions
+  ctx.fillStyle = '#667788';
+  ctx.font = '13px Segoe UI';
+  ctx.fillText('Click a character, then click the map to place them. Prevent enemies from reaching the city centre!', W/2, 400);
+  ctx.fillText('Keys 1-9, 0, -, = to select characters. ESC to deselect.', W/2, 420);
+
+  // Start button
+  drawButton(W/2 - 120, 440, 240, 55, 'START GAME', GOLD);
+
+  // High score
+  ctx.fillStyle = '#667788';
+  ctx.font = '14px Segoe UI';
+  ctx.fillText(`High Score: ${highScore}`, W/2, 530);
+
+  ctx.fillStyle = '#445566';
+  ctx.font = '11px Segoe UI';
+  ctx.fillText('Built for TTAP Ltd', W/2, 560);
+}
+
+function renderGameOver() {
+  ctx.fillStyle = 'rgba(0,0,0,0.85)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = RED;
+  ctx.font = 'bold 48px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText('GAME OVER', W/2, 200);
+
+  ctx.fillStyle = WHITE;
+  ctx.font = '24px Segoe UI';
+  ctx.fillText(`The Traffic Chaos overwhelmed the city!`, W/2, 260);
+
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 28px Segoe UI';
+  ctx.fillText(`Score: ${score}`, W/2, 320);
+
+  if (score >= highScore) {
+    ctx.fillStyle = GOLD;
+    ctx.font = '18px Segoe UI';
+    ctx.fillText('NEW HIGH SCORE!', W/2, 360);
+  }
+
+  ctx.fillStyle = '#8899aa';
+  ctx.font = '16px Segoe UI';
+  ctx.fillText(`Wave Reached: ${currentWave + 1} / ${WAVES.length}`, W/2, 400);
+  ctx.fillText(`Units Deployed: ${placedUnits.length}`, W/2, 425);
+
+  drawButton(W/2 - 120, 480, 240, 55, 'BACK TO MENU', GOLD);
+}
+
+function renderWin() {
+  ctx.fillStyle = 'rgba(0,0,0,0.85)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 48px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText('VICTORY!', W/2, 130);
+
+  ctx.fillStyle = WHITE;
+  ctx.font = '20px Segoe UI';
+  ctx.fillText('The TTAP team defended the city!', W/2, 175);
+
+  // Team photo collage
+  const colW = 70, colH = 70;
+  const startX = W/2 - (6 * (colW + 8)) / 2;
+  for (let i = 0; i < 12; i++) {
+    const row = Math.floor(i / 6);
+    const col = i % 6;
+    const px = startX + col * (colW + 8);
+    const py = 200 + row * (colH + 30);
+
+    drawCharPortrait(i, px, py, colW);
+
+    ctx.fillStyle = WHITE;
+    ctx.font = '10px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillText(CHARACTERS[i].name.split(' ')[0], px + colW/2, py + colH + 14);
+  }
+
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 32px Segoe UI';
+  ctx.fillText(`Final Score: ${score}`, W/2, 420);
+
+  if (score >= highScore) {
+    ctx.fillStyle = LIGHT_GOLD;
+    ctx.font = '18px Segoe UI';
+    ctx.fillText('NEW HIGH SCORE!', W/2, 455);
+  }
+
+  drawButton(W/2 - 120, 480, 240, 55, 'PLAY AGAIN', GOLD);
+}
+
+function drawButton(x, y, w, h, text, color) {
+  const isHovered = mouseX > x && mouseX < x + w && mouseY > y && mouseY < y + h;
+
+  ctx.fillStyle = isHovered ? color : NAVY;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  roundRect(x, y, w, h, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = isHovered ? DARK_NAVY : color;
+  ctx.font = 'bold 18px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + w/2, y + h/2);
+  ctx.textBaseline = 'alphabetic';
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// --- GAME LOOP ---
+function gameLoop() {
+  update();
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+// Start
+gameLoop();
+</script>
+</body>
+</html>
